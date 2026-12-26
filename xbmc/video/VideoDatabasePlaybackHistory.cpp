@@ -94,12 +94,14 @@ public:
       if (found == directory.entries.end())
         return false;
 
-      // Files reverses each item separately. A file-specific alias can win over its folder.
+      // Files reverses each item separately. Its alias can differ from the parent's.
       for (const auto& [shown, opened] : directory.substitutions)
       {
         const std::string item{found->second ? found->first + "/" : found->first};
-        if (URIUtils::SubstitutePath(URIUtils::AddFileToFolder(opened, item), true) !=
-            URIUtils::AddFileToFolder(shown, item))
+        std::string listed{URIUtils::SubstitutePath(URIUtils::AddFileToFolder(opened, item), true)};
+        if (found->second)
+          URIUtils::AddSlashAtEnd(listed);
+        if (listed != URIUtils::AddFileToFolder(shown, item))
           return false;
       }
 
@@ -144,11 +146,7 @@ private:
 
       const std::string opened{CURL{substituted}.Get()};
       if (opened != folder)
-      {
-        if (URIUtils::AppendSlash(URIUtils::SubstitutePath(opened, true)) != folder)
-          return false;
         directory.substitutions.emplace_back(folder, opened);
-      }
 
       const bool special{URIUtils::IsSpecial(opened)};
       folder = special ? CSpecialProtocol::TranslatePath(opened) : opened;

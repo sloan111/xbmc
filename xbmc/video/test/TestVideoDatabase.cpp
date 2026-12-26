@@ -467,6 +467,52 @@ TEST_F(TestVideoDatabase, RestorePlaybackHistoryChecksEachSubstitutedFile)
   EXPECT_TRUE(plan->matches.contains(alias + "Visible.mkv"));
 }
 
+TEST_F(TestVideoDatabase, RestorePlaybackHistoryUsesTheSubfolderAliasShownByFiles)
+{
+  const std::string source{Folder(m_root, "Old", false)};
+  const std::string alias{Folder(m_root, "New", false)};
+  const std::string other{Folder(m_root, "Other", false)};
+  const std::string series{URIUtils::AddFileToFolder(alias, "Series")};
+  const std::string local{Folder(m_root, "USB")};
+  const std::string localSeries{Folder(local, "Series")};
+  File(local, "Movie.mkv");
+  File(localSeries, "Episode.mkv");
+  MarkPlayed(source + "Movie.mkv", 1);
+  MarkPlayed(Folder(source, "Series", false) + "Episode.mkv", 2);
+
+  auto& substitutions =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_pathSubstitutions;
+  substitutions.emplace_back(URIUtils::AppendSlash(series), localSeries);
+  substitutions.emplace_back(other, local);
+  substitutions.emplace_back(alias, local);
+  CFileItemList items;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(alias, items, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto shared{m_db.PreviewPlaybackHistory(source, alias)};
+  substitutions.pop_back();
+  substitutions.pop_back();
+
+  substitutions.back().first = series;
+  substitutions.emplace_back(alias, local);
+  CFileItemList folders;
+  EXPECT_TRUE(XFILE::CDirectory::GetDirectory(alias, folders, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  const auto noSlash{m_db.PreviewPlaybackHistory(source, alias)};
+  const bool restored{noSlash && m_db.RestorePlaybackHistory(*noSlash)};
+  substitutions.pop_back();
+  substitutions.pop_back();
+
+  const std::string episode{URIUtils::AddFileToFolder(series, "Episode.mkv")};
+  EXPECT_TRUE(items.Contains(other + "Movie.mkv"));
+  EXPECT_TRUE(items.Contains(URIUtils::AppendSlash(series)));
+  ASSERT_TRUE(shared);
+  EXPECT_EQ(1u, shared->skipped);
+  EXPECT_TRUE(shared->matches.contains(episode));
+  EXPECT_TRUE(folders.Contains(series));
+  ASSERT_TRUE(noSlash);
+  EXPECT_EQ(2u, noSlash->matches.size());
+  EXPECT_TRUE(restored);
+  EXPECT_EQ(2, m_db.GetPlayCount(episode));
+}
+
 TEST_F(TestVideoDatabase, RestorePlaybackHistoryBeyondWindowsMaxPath)
 {
   const std::string source{Folder(m_root, "Old", false)};
